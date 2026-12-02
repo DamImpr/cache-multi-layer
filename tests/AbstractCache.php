@@ -1,10 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Tests;
 
 use CacheMultiLayer\Enum\CacheEnum;
 use CacheMultiLayer\Service\Cache;
 use CacheMultiLayer\Tests\Entity\Foo;
+use ErrorException;
+use InvalidArgumentException;
+use Override;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -15,35 +20,53 @@ use PHPUnit\Framework\TestCase;
  */
 abstract class AbstractCache extends TestCase
 {
-    private ?Cache $cache = null;
-    private ?Foo $foo = null;
+    private Cache $cache;
 
-    final public function setCache(?Cache $cache): void
+    private Foo $foo;
+
+    #[Override]
+    public static function setUpBeforeClass(): void
     {
-        $this->cache = $cache;
+        parent::setUpBeforeClass();
+        set_error_handler(static function (int $errno, string $errstr, string $errfile, int $errline): bool {
+            // error was suppressed with the @-operator
+            if (0 === error_reporting()) {
+                return false;
+            }
+
+            if (\E_USER_WARNING === $errno) {
+                return true;
+            }
+
+            throw new ErrorException($errstr . ' -> ' . $errfile . ':' . $errline, 0, $errno, $errfile, $errline);
+        });
     }
 
-    #[\Override]
+    #[Override]
     public static function tearDownAfterClass(): void
     {
-        parent::tearDownAfterClass();
         restore_error_handler();
+        self::createCache()->clearAllCache();
+        parent::tearDownAfterClass();
     }
 
-    #[\Override]
+    #[Override]
     protected function setUp(): void
     {
+        parent::setUp();
         $this->foo = (new Foo())
-                ->setX(1)
-                ->setY('bar')
-                ->setZ([1, 2, 3, 'pino'])
-                ->setFoo((new Foo())
-                        ->setX(3)
-                        ->setY('bar3')
-                        ->setZ([3, null])
-                        ->setFoo(null)
-                )
+            ->setX(1)
+            ->setY('bar')
+            ->setZ([1, 2, 3, 'pino'])
+            ->setFoo(
+                (new Foo())
+                    ->setX(3)
+                    ->setY('bar3')
+                    ->setZ([3, null])
+                    ->setFoo(foo: null),
+            )
         ;
+        $this->cache = self::createCache();
     }
 
     public function testInteger(): void
@@ -51,9 +74,9 @@ abstract class AbstractCache extends TestCase
         $x = 8;
         $key = 'test_integer';
         $res = $this->cache->set($key, $x);
-        $this->assertTrue($res);
+        self::assertTrue($res);
         $val = $this->cache->get($key);
-        $this->assertEquals($val, $x);
+        self::assertSame($x, $val);
     }
 
     public function testFloat(): void
@@ -61,9 +84,9 @@ abstract class AbstractCache extends TestCase
         $x = 8.3;
         $key = 'test_float';
         $res = $this->cache->set($key, $x);
-        $this->assertTrue($res);
+        self::assertTrue($res);
         $val = $this->cache->get($key);
-        $this->assertEquals($val, $x);
+        self::assertSame($x, $val);
     }
 
     public function testString(): void
@@ -71,9 +94,9 @@ abstract class AbstractCache extends TestCase
         $x = 'foobar';
         $key = 'test_string';
         $res = $this->cache->set($key, $x);
-        $this->assertTrue($res);
+        self::assertTrue($res);
         $val = $this->cache->get($key);
-        $this->assertEquals($val, $x);
+        self::assertSame($x, $val);
     }
 
     public function testArray(): void
@@ -81,9 +104,9 @@ abstract class AbstractCache extends TestCase
         $x = [1, 2, 3, null];
         $key = 'test_array';
         $res = $this->cache->set($key, $x);
-        $this->assertTrue($res);
+        self::assertTrue($res);
         $val = $this->cache->get($key);
-        $this->assertEquals($val, $x);
+        self::assertSame($x, $val);
     }
 
     public function testArrayDepth(): void
@@ -96,18 +119,18 @@ abstract class AbstractCache extends TestCase
         ];
         $key = 'test_array_depth';
         $res = $this->cache->set($key, $x);
-        $this->assertTrue($res);
+        self::assertTrue($res);
         $val = $this->cache->get($key);
-        $this->testRecursiveArray($x, $val);
+        self::assertSame($x, $val);
     }
 
     public function testClass(): void
     {
         $key = 'test_class';
         $res = $this->cache->set($key, $this->foo);
-        $this->assertTrue($res);
+        self::assertTrue($res);
         $val = $this->cache->get($key);
-        $this->assertTrue($this->foo->equals($val));
+        self::assertTrue($this->foo->equals($val));
     }
 
     public function testExpireTtl(): void
@@ -115,20 +138,20 @@ abstract class AbstractCache extends TestCase
         $x = 8;
         $key = 'test_integer';
         $res = $this->cache->set($key, $x, 2);
-        $this->assertTrue($res);
+        self::assertTrue($res);
         sleep(5);
         $val = $this->cache->get($key);
-        $this->assertNull($val);
+        self::assertNull($val);
     }
 
     public function testIncrDecr(): void
     {
         $key = 'test_incr';
-        $this->assertEquals(1, $this->cache->increment($key));
-        $this->assertEquals(2, $this->cache->increment($key));
-        $this->assertEquals(3, $this->cache->increment($key));
-        $this->assertEquals(2, $this->cache->decrement($key));
-        $this->assertEquals(1, $this->cache->decrement($key));
+        self::assertSame(1, $this->cache->increment($key));
+        self::assertSame(2, $this->cache->increment($key));
+        self::assertSame(3, $this->cache->increment($key));
+        self::assertSame(2, $this->cache->decrement($key));
+        self::assertSame(1, $this->cache->decrement($key));
     }
 
     public function testClear(): void
@@ -136,11 +159,11 @@ abstract class AbstractCache extends TestCase
         $key = 'test_clear';
         $x = 1;
         $res = $this->cache->set($key, $x);
-        $this->assertTrue($res);
+        self::assertTrue($res);
         $resClear = $this->cache->clear($key);
-        $this->assertTrue($resClear);
+        self::assertTrue($resClear);
         $val = $this->cache->get($key);
-        $this->assertNull($val);
+        self::assertNull($val);
     }
 
     public function testClearAllCache(): void
@@ -150,87 +173,110 @@ abstract class AbstractCache extends TestCase
         $x = 1;
         $res = $this->cache->set($key, $x);
         $res2 = $this->cache->set($key2, $x);
-        $this->assertTrue($res);
-        $this->assertTrue($res2);
+        self::assertTrue($res);
+        self::assertTrue($res2);
         $resClear = $this->cache->clearAllCache();
-        $this->assertTrue($resClear);
+        self::assertTrue($resClear);
         $val = $this->cache->get($key);
-        $this->assertNull($val);
+        self::assertNull($val);
         $val2 = $this->cache->get($key2);
-        $this->assertNull($val2);
+        self::assertNull($val2);
     }
 
     public function testEmptyIncrement(): void
     {
-        $key = 'test_empty_increment';
-        $expected = 1;
-        $actual = $this->cache->increment($key);
-        $this->assertEquals($expected, $actual);
+        self::assertSame(1, $this->cache->increment('test_empty_increment'));
     }
 
     public function testEmptyDecrement(): void
     {
-        $key = 'test_empty_decrement';
-        $expected = -1;
-        $actual = $this->cache->decrement($key);
-        $this->assertEquals($expected, $actual);
+        self::assertSame(-1, $this->cache->decrement('test_empty_decrement'));
     }
 
     public function testFailStringIncrement(): void
     {
         $key = 'test_fail_increment';
-        $value = 'foo';
-        $this->cache->set($key, $value);
-        $actual = $this->cache->increment($key);
-        $this->assertFalse($actual);
+        $this->cache->set($key, 'foo');
+        self::assertFalse($this->cache->increment($key));
     }
 
     public function testFailStringDecrement(): void
     {
         $key = 'test_fail_decrement';
-        $value = 'foo';
-        $this->cache->set($key, $value);
-        $actual = $this->cache->decrement($key);
-        $this->assertFalse($actual);
+        $this->cache->set($key, 'foo');
+        self::assertFalse($this->cache->decrement($key));
     }
 
     public function testRemainingTTL(): void
     {
         $key = 'test_remaining_ttl';
-        $val = 1;
-        $ttl = 10;
-        $res = $this->cache->set($key, $val, $ttl);
-        $this->assertTrue($res);
+        $res = $this->cache->set($key, 1, 10);
+        self::assertTrue($res);
         sleep(2);
         $ttlActual = $this->cache->getRemainingTTL($key);
-        $this->assertNotNull($ttlActual);
-        $this->assertLessThan(60, $ttlActual);
+        self::assertNotNull($ttlActual);
+        self::assertLessThan(60, $ttlActual);
     }
 
     public function testIsConnected(): void
     {
-        $this->assertTrue($this->cache->isConnected());
+        self::assertTrue($this->cache->isConnected());
     }
 
-    final public function doTestRealEnum(CacheEnum $cacheEnum): void
+    public function testEnum(): void
     {
-        $this->assertEquals($cacheEnum, $this->cache->getEnum());
+        self::assertSame(static::expectedEnum(), $this->cache->getEnum());
     }
 
-    final public function getCache(): ?Cache
+    public function testNegativeTTL(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Cache::factory(static::expectedEnum(), -1, static::connectionConfiguration());
+    }
+
+    public function testPrefix(): void
+    {
+        $val = 10; // maradona
+        $key = 'test_prefix';
+        $cacheSamePrefix = Cache::factory(static::expectedEnum(), 60, ['key_prefix' => static::keyPrefix()] + static::connectionConfiguration());
+        $cacheOtherPrefix = Cache::factory(static::expectedEnum(), 10, ['key_prefix' => 'other_'] + static::connectionConfiguration());
+        $this->cache->set($key, $val);
+        self::assertSame($val, $cacheSamePrefix->get($key));
+        self::assertNull($cacheOtherPrefix->get($key));
+    }
+
+    public function testPrefixTTL(): void
+    {
+        $val = 10; // maradona
+        $key = 'test_prefix';
+        $cacheSamePrefix = Cache::factory(static::expectedEnum(), 60, ['key_prefix' => static::keyPrefix()] + static::connectionConfiguration());
+        $cacheOtherPrefix = Cache::factory(static::expectedEnum(), 10, ['key_prefix' => 'other_'] + static::connectionConfiguration());
+        $this->cache->set($key, $val);
+        self::assertIsInt($cacheSamePrefix->getRemainingTTL($key));
+        self::assertNull($cacheOtherPrefix->getRemainingTTL($key));
+    }
+
+    abstract protected static function expectedEnum(): CacheEnum;
+
+    /**
+     * Configuration needed to reach the cache server, without key prefix.
+     *
+     * @return array<string,mixed>
+     */
+    abstract protected static function connectionConfiguration(): array;
+
+    /**
+     * Key prefix of the cache under test.
+     */
+    abstract protected static function keyPrefix(): string;
+
+    final protected static function createCache(): Cache
+    {
+        return Cache::factory(static::expectedEnum(), 60, ['key_prefix' => static::keyPrefix()] + static::connectionConfiguration());
+    }
+
+    final protected function getCache(): Cache
     {
         return $this->cache;
-    }
-
-    private function testRecursiveArray(array $actual, array $expected): void
-    {
-        foreach ($expected as $key => $value) {
-            $this->assertArrayHasKey($key, $actual);
-            if (is_array($value)) {
-                $this->testRecursiveArray($value, $actual[$key]);
-            } else {
-                $this->assertEquals($value, $actual[$key]);
-            }
-        }
     }
 }

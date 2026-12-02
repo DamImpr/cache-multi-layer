@@ -1,216 +1,181 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Tests;
 
 use CacheMultiLayer\Enum\CacheEnum;
+use CacheMultiLayer\Service\ApcuCache;
+use CacheMultiLayer\Service\Cache;
 use CacheMultiLayer\Service\CacheConfiguration;
 use CacheMultiLayer\Service\CacheManager;
+use CacheMultiLayer\Service\CacheManagerImpl;
+use CacheMultiLayer\Service\CacheManagerImplDryMode;
+use CacheMultiLayer\Service\RedisCache;
+use CacheMultiLayer\Service\TypeCoercion;
 use CacheMultiLayer\Tests\Entity\Foo;
+use Override;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 
 /**
  * dry run manager unit test class implementation.
  *
  * @author Damiano Improta <code@damianoimprota.it>
  */
-class CacheManagerDryRunTest extends AbstractCacheManager
+#[CoversClass(CacheManagerImplDryMode::class)]
+#[CoversClass(CacheManager::class)]
+#[UsesClass(CacheManagerImpl::class)]
+#[UsesClass(CacheConfiguration::class)]
+#[UsesClass(Cache::class)]
+#[UsesClass(ApcuCache::class)]
+#[UsesClass(RedisCache::class)]
+#[UsesClass(TypeCoercion::class)]
+final class CacheManagerDryRunTest extends AbstractCacheManager
 {
-    #[\Override]
-    protected function setUp(): void
+    #[Override]
+    public static function tearDownAfterClass(): void
     {
-        parent::setUp();
-        $this->setCacheManager(CacheManager::factory(self::getConfig(), true));
+        CacheManager::factory(self::getConfig())->clearAllCache();
+        parent::tearDownAfterClass();
     }
 
-    #[\Override]
+    #[Override]
     public function testInteger(): void
     {
-        $x = 8;
-        $key = 'test_integer';
-        $res = $this->getCacheManager()->set($key, $x);
-        $this->assertTrue($res);
-        $val = $this->getCacheManager()->get($key);
-        $this->assertNull($val);
+        $this->assertSetIsBypassed('test_integer', 8);
     }
 
-    #[\Override]
+    #[Override]
     public function testFloat(): void
     {
-        $x = 8.3;
-        $key = 'test_float';
-        $res = $this->getCacheManager()->set($key, $x);
-        $this->assertTrue($res);
-        $val = $this->getCacheManager()->get($key);
-        $this->assertNull($val);
+        $this->assertSetIsBypassed('test_float', 8.3);
     }
 
-    #[\Override]
+    #[Override]
     public function testString(): void
     {
-        $x = 'foobar';
-        $key = 'test_string';
-        $res = $this->getCacheManager()->set($key, $x);
-        $this->assertTrue($res);
-        $val = $this->getCacheManager()->get($key);
-        $this->assertNull($val);
+        $this->assertSetIsBypassed('test_string', 'foobar');
     }
 
-    #[\Override]
+    #[Override]
     public function testArray(): void
     {
-        $x = [1, 2, 3];
-        $key = 'test_array';
-        $res = $this->getCacheManager()->set($key, $x);
-        $this->assertTrue($res);
-        $val = $this->getCacheManager()->get($key);
-        $this->assertNull($val);
+        $this->assertSetIsBypassed('test_array', [1, 2, 3]);
     }
 
-    #[\Override]
+    #[Override]
     public function testClass(): void
     {
-        $key = 'test_class';
-        $res = $this->getCacheManager()->set($key, new Foo());
-        $this->assertTrue($res);
-        $val = $this->getCacheManager()->get($key);
-        $this->assertNull($val);
+        $this->assertSetIsBypassed('test_class', new Foo());
     }
 
-    #[\Override]
+    #[Override]
     public function testExpireTtl(): void
     {
-        $x = 8;
-        $key = 'test_integer';
-        $res = $this->getCacheManager()->set($key, $x, 2);
-        $this->assertTrue($res);
-        $val = $this->getCacheManager()->get($key);
-        $this->assertNull($val);
+        $res = $this->getCacheManager()->set('test_integer', 8, 2);
+        self::assertTrue($res);
+        self::assertNull($this->getCacheManager()->get('test_integer'));
     }
 
-    #[\Override]
+    #[Override]
     public function testIncrDecr(): void
     {
         $key = 'test_incr';
-        $this->assertEquals([], $this->getCacheManager()->increment($key));
-        $this->assertEquals([], $this->getCacheManager()->decrement($key));
+        self::assertSame([], $this->getCacheManager()->increment($key));
+        self::assertSame([], $this->getCacheManager()->decrement($key));
     }
 
-    #[\Override]
+    #[Override]
     public function testClear(): void
     {
         $key = 'test_clear';
-        $x = 1;
-        $res = $this->getCacheManager()->set($key, $x);
-        $this->assertTrue($res);
-        $resClear = $this->getCacheManager()->clear($key);
-        $this->assertTrue($resClear);
-        $val = $this->getCacheManager()->get($key);
-        $this->assertNull($val);
+        self::assertTrue($this->getCacheManager()->set($key, 1));
+        self::assertTrue($this->getCacheManager()->clear($key));
+        self::assertNull($this->getCacheManager()->get($key));
     }
 
-    #[\Override]
+    #[Override]
     public function testClearAllCache(): void
     {
         $key = 'test_clear';
         $key2 = 'test_clear2';
-        $x = 1;
-        $res = $this->getCacheManager()->set($key, $x);
-        $res2 = $this->getCacheManager()->set($key2, $x);
-        $this->assertTrue($res);
-        $this->assertTrue($res2);
-        $resClear = $this->getCacheManager()->clearAllCache();
-        $this->assertTrue($resClear);
-        $val = $this->getCacheManager()->get($key);
-        $this->assertNull($val);
-        $val2 = $this->getCacheManager()->get($key2);
-        $this->assertNull($val2);
+        self::assertTrue($this->getCacheManager()->set($key, 1));
+        self::assertTrue($this->getCacheManager()->set($key2, 1));
+        self::assertTrue($this->getCacheManager()->clearAllCache());
+        self::assertNull($this->getCacheManager()->get($key));
+        self::assertNull($this->getCacheManager()->get($key2));
     }
 
-    #[\Override]
+    #[Override]
     public function testArrayDepth(): void
     {
-        $x = [1, 2, 3, null, [
-            1, 2, 3, null, [
-                1, 2, 3, null,
-            ],
-        ],
-        ];
-        $key = 'test_array_depth';
-        $res = $this->getCacheManager()->set($key, $x);
-        $this->assertTrue($res);
-        $val = $this->getCacheManager()->get($key);
-        $this->assertEmpty($val);
+        $this->assertSetIsBypassed('test_array_depth', [1, 2, 3, null, [1, 2, 3, null, [1, 2, 3, null]]]);
     }
 
-    #[\Override]
-    public function testDuplicateCache(): void
-    {
-        parent::testDuplicateCache();
-    }
-
-    #[\Override]
-    public function testDuplicateConfig(): void
-    {
-        parent::testDuplicateConfig();
-    }
-
-    #[\Override]
-    public function testEmptyCache(): void
-    {
-        parent::testEmptyCache();
-    }
-
-    #[\Override]
+    #[Override]
     public function testEmptyIncrement(): void
     {
-        $key = 'test_empty_increment';
-        $resultSet = $this->getCacheManager()->increment($key);
-        $this->assertEmpty($resultSet);
+        self::assertSame([], $this->getCacheManager()->increment('test_empty_increment'));
     }
 
-    #[\Override]
+    #[Override]
     public function testEmptyDecrement(): void
     {
-        $key = 'test_empty_decrement';
-        $resultSet = $this->getCacheManager()->decrement($key);
-        $this->assertEmpty($resultSet);
+        self::assertSame([], $this->getCacheManager()->decrement('test_empty_decrement'));
     }
 
-    #[\Override]
+    #[Override]
     public function testFailStringIncrement(): void
     {
         $key = 'test_fail_increment';
-        $value = 'foo';
-        $this->getCacheManager()->set($key, $value);
-        $resultSet = $this->getCacheManager()->increment($key);
-        $this->assertEmpty($resultSet);
+        $this->getCacheManager()->set($key, 'foo');
+        self::assertSame([], $this->getCacheManager()->increment($key));
     }
 
-    #[\Override]
+    #[Override]
     public function testFailStringDecrement(): void
     {
         $key = 'test_fail_decrement';
-        $value = 'foo';
-        $this->getCacheManager()->set($key, $value);
-        $resultSet = $this->getCacheManager()->decrement($key);
-        $this->assertEmpty($resultSet);
+        $this->getCacheManager()->set($key, 'foo');
+        self::assertSame([], $this->getCacheManager()->decrement($key));
     }
 
-    #[\Override]
+    #[Override]
     public function testRemainingTTL(): void
     {
         $key = 'test_remaining_ttl';
-        $x = 1;
-        $res = $this->getCacheManager()->set($key, $x);
-        $this->assertTrue($res);
+        self::assertTrue($this->getCacheManager()->set($key, 1));
         sleep(2);
-        $resultSet = $this->getCacheManager()->getRemainingTTL($key);
-        $this->assertEmpty($resultSet);
+        self::assertSame([], $this->getCacheManager()->getRemainingTTL($key));
     }
 
-    #[\Override]
-    public static function tearDownAfterClass(): void
+    public function testDryModeDuplicateCache(): void
     {
-        CacheManager::factory(self::getConfig())->clearAllCache();
+        $cacheManager = CacheManager::factory(dryMode: true);
+        self::assertTrue($cacheManager->appendCache(Cache::factory(CacheEnum::APCU, 10)));
+        self::assertFalse($cacheManager->appendCache(Cache::factory(CacheEnum::APCU, 10)));
+    }
+
+    public function testDryModeDuplicateOfConfiguredCache(): void
+    {
+        self::assertFalse($this->getCacheManager()->appendCache(Cache::factory(CacheEnum::APCU, 10)));
+        self::assertTrue($this->getCacheManager()->appendCache(Cache::factory(CacheEnum::PREDIS, 10, ['server_address' => 'redis-server'])));
+    }
+
+    #[Override]
+    protected function createCacheManager(): CacheManager
+    {
+        return CacheManager::factory(self::getConfig(), dryMode: true);
+    }
+
+    /**
+     * @param int|float|string|Foo|array<mixed> $value
+     */
+    private function assertSetIsBypassed(string $key, int|float|string|Foo|array $value): void
+    {
+        self::assertTrue($this->getCacheManager()->set($key, $value));
+        self::assertNull($this->getCacheManager()->get($key));
     }
 
     private static function getConfig(): CacheConfiguration

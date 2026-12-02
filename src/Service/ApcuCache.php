@@ -1,9 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Service;
 
 use CacheMultiLayer\Enum\CacheEnum;
 use CacheMultiLayer\Interface\Cacheable;
+use Override;
 
 /**
  * APCU cache implementation.
@@ -12,61 +15,76 @@ use CacheMultiLayer\Interface\Cacheable;
  *
  * @see Cache
  */
-class ApcuCache extends Cache
+final class ApcuCache extends Cache
 {
-    #[\Override]
+    /**
+     * @param array<string,mixed> $configuration
+     */
+    protected function __construct(int $ttl, array $configuration = [])
+    {
+        parent::__construct($ttl, $configuration);
+    }
+
+    /**
+     * @return int|float|string|Cacheable|array<mixed>|null
+     */
+    #[Override]
     public function get(string $key): int|float|string|Cacheable|array|null
     {
         $success = true;
         $res = apcu_fetch($this->getEffectiveKey($key), $success);
 
-        return $success ? $res : null;
+        return true === $success ? TypeCoercion::toCacheValue($res) : null;
     }
 
-    #[\Override]
+    /**
+     * @param int|float|string|Cacheable|array<mixed> $val
+     */
+    #[Override]
     public function set(string $key, int|float|string|Cacheable|array $val, ?int $ttl = null): bool
     {
         return apcu_store($this->getEffectiveKey($key), $val, $this->getTtlToUse($ttl));
     }
 
-    #[\Override]
+    #[Override]
     public function clear(string $key): bool
     {
-        return \apcu_delete($this->getEffectiveKey($key));
+        return apcu_delete($this->getEffectiveKey($key));
     }
 
-    #[\Override]
+    #[Override]
     public function clearAllCache(): bool
     {
         return apcu_clear_cache();
     }
 
-    #[\Override]
+    #[Override]
     public function decrement(string $key, ?int $ttl = null): int|false
     {
         $success = true;
         $res = apcu_dec($this->getEffectiveKey($key), 1, $success, $this->getTtlToUse($ttl));
 
-        return $success ? $res : false;
+        return true === $success ? $res : false;
     }
 
-    #[\Override]
+    #[Override]
     public function increment(string $key, ?int $ttl = null): int|false
     {
         $success = true;
         $res = apcu_inc($this->getEffectiveKey($key), 1, $success, $this->getTtlToUse($ttl));
 
-        return $success ? $res : false;
+        return true === $success ? $res : false;
     }
 
-    #[\Override]
+    #[Override]
     public function getRemainingTTL(string $key): ?int
     {
         $keyInfo = apcu_key_info($this->getEffectiveKey($key));
         if (null === $keyInfo) {
             return null;
         }
-        $result = $keyInfo['creation_time'] + $keyInfo['ttl'] - time();
+
+        $result = TypeCoercion::toInt($keyInfo['creation_time'] ?? null) + TypeCoercion::toInt($keyInfo['ttl'] ?? null) - time();
         if ($result < 0) {
             return null;
         }
@@ -74,32 +92,30 @@ class ApcuCache extends Cache
         return $result;
     }
 
-    #[\Override]
+    #[Override]
     public function isConnected(): bool
     {
-        return extension_loaded('apcu');
+        return \extension_loaded('apcu');
     }
 
-    #[\Override]
+    #[Override]
     public function getEnum(): CacheEnum
     {
         return CacheEnum::APCU;
     }
 
-    #[\Override]
+    /**
+     * @return list<string>
+     */
+    #[Override]
     protected function getMandatoryConfig(): array
     {
         return [];
     }
 
-    #[\Override]
+    #[Override]
     protected function checkInstanceIsCorrect(object $instance): bool
     {
         return false;
-    }
-
-    protected function __construct(int $ttl, array $configuration = [])
-    {
-        parent::__construct($ttl, $configuration);
     }
 }

@@ -1,23 +1,35 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Service;
 
 use CacheMultiLayer\Interface\Cacheable;
+use Override;
 
 /**
  * Basic CacheManager implementation.
  *
  * @author Damiano Improta <code@damianoimprota.it>
  */
-class CacheManagerImpl extends CacheManager
+final class CacheManagerImpl extends CacheManager
 {
-    private array $caches = [];
+    /** @var list<Cache> */
+    private array $caches;
 
-    #[\Override]
+    #[Override]
+    protected function __construct(?CacheConfiguration $cacheConfiguration = null)
+    {
+        $this->caches = $cacheConfiguration?->getConfiguration() ?? [];
+    }
+
+    #[Override]
     public function appendCache(Cache $cache): bool
     {
-        if (!empty(array_filter($this->caches, fn (Cache $current): bool => $cache->getEnum() === $current->getEnum()))) {
-            return false;
+        foreach ($this->caches as $current) {
+            if ($cache->getEnum() === $current->getEnum()) {
+                return false;
+            }
         }
 
         $this->caches[] = $cache;
@@ -25,107 +37,122 @@ class CacheManagerImpl extends CacheManager
         return true;
     }
 
-    #[\Override]
+    /**
+     * @param int|float|string|Cacheable|array<mixed> $val
+     */
+    #[Override]
     public function set(string $key, int|float|string|Cacheable|array $val, ?int $ttl = null): bool
     {
-        $size = count($this->caches);
-        if (0 === $size) {
+        if ([] === $this->caches) {
             return false;
         }
-        $res = [];
-        for ($i = 0; $i < $size; ++$i) {
-            $res[$i] = $this->caches[$i]->set($key, $val, $ttl);
+
+        $result = true;
+        foreach ($this->caches as $cache) {
+            // every level is written, even after a failure
+            $result = $cache->set($key, $val, $ttl) && $result;
         }
 
-        return array_reduce($res, fn (bool $carry, bool $item) => $carry && $item, true);
+        return $result;
     }
 
-    #[\Override]
+    /**
+     * @return int|float|string|Cacheable|array<mixed>|null
+     */
+    #[Override]
     public function get(string $key): int|float|string|Cacheable|array|null
     {
-        $data = null;
-        $size = count($this->caches);
-        for ($i = 0; $i < $size && null === $data; ++$i) {
-            $data = $this->caches[$i]->get($key);
+        foreach ($this->caches as $level => $cache) {
+            $data = $cache->get($key);
+            if (null !== $data) {
+                $this->updateHigherLevels($key, $data, $cache->getRemainingTTL($key), $level);
+
+                return $data;
+            }
         }
 
-        if (null === $data) {
-            return null;
-        }
-        $ttlRemaining = $this->caches[$i - 1]->getRemainingTTL($key);
-        if ($ttlRemaining <= 0) {
-            $ttlRemaining = null;
-        }
-        for ($j = $i - 2; $j >= 0; --$j) {
-            $ttl = null !== $ttlRemaining ? min($this->caches[$j]->getTtl(), $ttlRemaining) : null;
-            $this->caches[$j]->set($key, $data, $ttl);
-        }
-
-        return $data;
+        return null;
     }
 
-    #[\Override]
+    #[Override]
     public function clear(string $key): bool
     {
         $countDeleted = 0;
-        $size = count($this->caches);
-        for ($i = 0; $i < $size; ++$i) {
-            $countDeleted += (int) $this->caches[$i]->clear($key);
+        foreach ($this->caches as $cache) {
+            $countDeleted += (int) $cache->clear($key);
         }
 
-        return $countDeleted === $size;
+        return $countDeleted === \count($this->caches);
     }
 
-    #[\Override]
+    #[Override]
     public function clearAllCache(): bool
     {
         $countDeleted = 0;
-        $size = count($this->caches);
-        for ($i = 0; $i < $size; ++$i) {
-            $countDeleted += (int) $this->caches[$i]->clearAllCache();
+        foreach ($this->caches as $cache) {
+            $countDeleted += (int) $cache->clearAllCache();
         }
 
-        return $countDeleted === $size;
+        return $countDeleted === \count($this->caches);
     }
 
-    #[\Override]
+    /**
+     * @return array<string,int|false>
+     */
+    #[Override]
     public function increment(string $key, ?int $ttl = null): array
     {
         $res = [];
-        $size = count($this->caches);
-        for ($i = 0; $i < $size; ++$i) {
-            $res[$this->caches[$i]->getEnum()->name] = $this->caches[$i]->increment($key, $ttl);
+        foreach ($this->caches as $cache) {
+            $res[$cache->getEnum()->name] = $cache->increment($key, $ttl);
         }
 
         return $res;
     }
 
-    #[\Override]
+    /**
+     * @return array<string,int|null>
+     */
+    #[Override]
     public function getRemainingTTL(string $key): array
     {
         $res = [];
-        $size = count($this->caches);
-        for ($i = 0; $i < $size; ++$i) {
-            $res[$this->caches[$i]->getEnum()->name] = $this->caches[$i]->getRemainingTTL($key);
+        foreach ($this->caches as $cache) {
+            $res[$cache->getEnum()->name] = $cache->getRemainingTTL($key);
         }
 
         return $res;
     }
 
-    #[\Override]
+    /**
+     * @return array<string,int|false>
+     */
+    #[Override]
     public function decrement(string $key, ?int $ttl = null): array
     {
         $res = [];
-        $size = count($this->caches);
-        for ($i = 0; $i < $size; ++$i) {
-            $res[$this->caches[$i]->getEnum()->name] = $this->caches[$i]->decrement($key, $ttl);
+        foreach ($this->caches as $cache) {
+            $res[$cache->getEnum()->name] = $cache->decrement($key, $ttl);
         }
 
         return $res;
     }
 
-    protected function __construct(?CacheConfiguration $cacheConfiguration = null)
+    /**
+     * Writes the data found at a given level into all the higher levels (those that missed it),
+     * from the nearest to the highest, never exceeding the remaining ttl of the level that returned it.
+     *
+     * @param int|float|string|Cacheable|array<mixed> $data
+     */
+    private function updateHigherLevels(string $key, int|float|string|Cacheable|array $data, ?int $ttlRemaining, int $foundLevel): void
     {
-        $this->caches = $cacheConfiguration?->getConfiguration() ?? [];
+        if (null !== $ttlRemaining && $ttlRemaining <= 0) {
+            $ttlRemaining = null;
+        }
+
+        foreach (array_reverse(\array_slice($this->caches, 0, $foundLevel)) as $cache) {
+            $ttl = null !== $ttlRemaining ? min($cache->getTtl(), $ttlRemaining) : null;
+            $cache->set($key, $data, $ttl);
+        }
     }
 }

@@ -11,7 +11,7 @@ The currently implemented caches are:
 
 - Apcu
 - Redis
-- Memcache
+- Memcached
 
 All cache systems support all primitive types (int, float, string) and instances of classes that implement the [Cacheable](src/Interface/Cacheable.php) interface.
 Arrays are also supported, provided that the elements they contain are as described above.
@@ -104,13 +104,20 @@ $y = $cacheManager->get($key);
 // the value of $y is 8 read from redis, and apcu, which had expired, has been refreshed
 ```
 
+## Requirements
+
+PHP >= 8.3. The extensions `apcu`, `redis` and `memcached` are needed only for the cache systems you use.
+
 ## Contribuiting
 
 If you would like to contribute to this library, there is a [docker](https://docs.docker.com/engine/install/) you can use in development.
 
 The docker image has been developed to execute commands, which are executable through the [commands](commands) file, and are listed below:
 - ```bash
-  bash commands test-sw # Running the phpunit test suite
+  bash commands test-sw # Running the phpunit test suite on PHP 8.3, 8.4 and 8.5
+  ```
+- ```bash
+  bash commands qa # Check rector, php-cs-fixer and phpstan (level max) without changing files, on PHP 8.3, 8.4 and 8.5
   ```
 - ```bash
   bash commands update-vendor # Update composer packages

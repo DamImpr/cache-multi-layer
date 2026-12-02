@@ -2,12 +2,14 @@
 
 case "$1" in
     'test-sw')
-        for i in 8.2 8.3 8.4
+        status=0
+        for i in 8.3 8.4 8.5
         do
-            PHP_VERSION=$i docker compose build 
-            docker compose run --rm --remove-orphans app test-sw 
+            PHP_VERSION=$i docker compose build || exit 1
+            docker compose run --rm --remove-orphans app test-sw || status=1
             docker compose down
         done
+        exit $status
         ;;
     'update-vendor')
         docker compose run --rm --remove-orphans app update-vendor 
@@ -16,6 +18,16 @@ case "$1" in
     'php-cs-fixer')
         docker compose run --rm --remove-orphans app php-cs-fixer 
         docker compose down
+        ;;
+    'qa')
+        status=0
+        for i in 8.3 8.4 8.5
+        do
+            PHP_VERSION=$i docker compose build || exit 1
+            docker compose run --rm --remove-orphans app qa || status=1
+            docker compose down
+        done
+        exit $status
         ;;
     'rector')
         docker compose run --rm --remove-orphans app rector 
@@ -34,6 +46,7 @@ case "$1" in
         echo " - test-sw"
         echo " - update-vendor"
         echo " - php-cs-fixer"
+        echo " - qa"
         echo " - rector"
         echo " - phpstan"
         echo " - sh"

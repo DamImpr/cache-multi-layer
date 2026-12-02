@@ -3,7 +3,7 @@ services:
     build: 
         context: .
         args:
-            PHP_VERSION: ${PHP_VERSION:-8.2}
+            PHP_VERSION: ${PHP_VERSION:-8.3}
     volumes:
       - ./src:/app/src
       - ./tests:/app/tests
@@ -12,13 +12,14 @@ services:
       - ./composer.lock:/app/composer.lock
       - ./rector.php:/app/rector.php
       - ./phpstan.neon:/app/phpstan.neon
+      - ./phpunit.xml.dist:/app/phpunit.xml.dist
       - ./.php-cs-fixer.dist.php:/app/.php-cs-fixer.dist.php
     networks:
       - cache-multi-layer-network
     depends_on:
       redis-server:
         condition: service_healthy
-      memcache-server:
+      memcached-server:
         condition: service_healthy
   redis-server:
     image: redis
@@ -29,7 +30,7 @@ services:
       retries: 5
     networks:
       - cache-multi-layer-network
-  memcache-server:
+  memcached-server:
     image: memcached
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/11211'"]

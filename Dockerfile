@@ -1,18 +1,22 @@
-ARG PHP_VERSION=8.2
+ARG PHP_VERSION=8.3
 FROM php:${PHP_VERSION}-cli-alpine
 
 RUN apk add --no-cache \
     libzip-dev \
     zlib-dev \
     oniguruma-dev \
+    libmemcached-libs \
     && apk add --no-cache --virtual .build-deps \
     gcc \
     make \
     autoconf \
     libc-dev \
-    && pecl install apcu redis memcache \
+    libmemcached-dev \
+    cyrus-sasl-dev \
+    && pecl install apcu redis \
+    && printf '\n' | pecl install memcached \
     && rm -rf /tmp/pear \
-    && docker-php-ext-enable apcu redis memcache \
+    && docker-php-ext-enable apcu redis memcached \
     && apk del .build-deps
 
 COPY --from=composer:2.8 /usr/bin/composer /usr/bin/composer
@@ -22,7 +26,7 @@ WORKDIR /app
 COPY ./src ./src
 COPY ./tests ./tests
 COPY composer.* ./
-COPY .php-cs-fixer.dist.php ./
+COPY .php-cs-fixer.dist.php rector.php phpstan.neon phpunit.xml.dist ./
 RUN composer install --no-interaction --no-scripts --no-autoloader --prefer-dist
 
 RUN composer dump-autoload --optimize
