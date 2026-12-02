@@ -11,6 +11,7 @@ The currently implemented caches are:
 
 - Apcu
 - Redis
+- Predis (PHP client for Redis)
 - Memcached
 
 All cache systems support all primitive types (int, float, string) and instances of classes that implement the [Cacheable](src/Interface/Cacheable.php) interface.
@@ -21,6 +22,19 @@ Arrays are also supported, provided that the elements they contain are as descri
 ```bash
 composer require damimpr/cache-multi-layer
 ```
+
+## Integration with AGENTS.md
+
+The package includes an [integration guide for coding agents](AGENTS_MULTILAYERCACHE.md) covering backend configuration, cache levels, TTLs, invalidation, testing and migration from php-memcache. After installing a package version that includes the guide, add this instruction to the consuming project's root `AGENTS.md`:
+
+```markdown
+When working on code that uses damimpr/cache-multi-layer, read
+`vendor/damimpr/cache-multi-layer/AGENTS_MULTILAYERCACHE.md` before making changes.
+Use it to configure the backends and verify the integration with this project's tests.
+```
+
+The path above assumes Composer's default vendor directory. If your project uses a custom directory, adjust the path accordingly. If agents need the guide before dependencies are installed, copy it into the project, point the instruction at that copy and refresh it when updating the package.
+
 ## Usage examples
 
 ### Single cache

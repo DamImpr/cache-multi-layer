@@ -1,11 +1,21 @@
-Dockerfile export-ignore
-commands export-ignore
-.github/ export-ignore
-tests/ export-ignore
-docker-compose.yml export-ignore
-entrypoint.sh export-ignore
-.php-cs-fixer.dist.php export-ignore
-phpstan.neon export-ignore
-rector.php export-ignore
-CHANGELOG.md export-ignore
-phpunit.xml.dist export-ignore
+# Repository metadata and CI
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/.github export-ignore
+/.github/** export-ignore
+/CHANGELOG.md export-ignore
+
+# Development environment and dependency lock for this checkout
+/composer.lock export-ignore
+/Dockerfile export-ignore
+/docker-compose.yml export-ignore
+/entrypoint.sh export-ignore
+/commands export-ignore
+
+# Tests and quality tools
+/tests export-ignore
+/tests/** export-ignore
+/phpunit.xml.dist export-ignore
+/.php-cs-fixer.dist.php export-ignore
+/phpstan.neon export-ignore
+/rector.php export-ignore
