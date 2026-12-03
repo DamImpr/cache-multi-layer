@@ -1,132 +1,40 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Tests;
 
 use CacheMultiLayer\Enum\CacheEnum;
+use CacheMultiLayer\Service\ApcuCache;
 use CacheMultiLayer\Service\Cache;
 use CacheMultiLayer\Service\CacheConfiguration;
 use CacheMultiLayer\Service\CacheManager;
+use CacheMultiLayer\Service\CacheManagerImpl;
+use CacheMultiLayer\Service\RedisCache;
+use CacheMultiLayer\Service\TypeCoercion;
+use Override;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 
 /**
  * manager multi levels cache unit test class implementation.
  *
  * @author Damiano Improta <code@damianoimprota.it>
  */
-class CacheManagerMultiLevelTest extends AbstractCacheManager
+#[CoversClass(CacheManager::class)]
+#[CoversClass(CacheManagerImpl::class)]
+#[CoversClass(CacheConfiguration::class)]
+#[UsesClass(Cache::class)]
+#[UsesClass(ApcuCache::class)]
+#[UsesClass(RedisCache::class)]
+#[UsesClass(TypeCoercion::class)]
+final class CacheManagerMultiLevelTest extends AbstractCacheManager
 {
-    #[\Override]
-    protected function setUp(): void
+    #[Override]
+    public static function tearDownAfterClass(): void
     {
-        parent::setUp();
-        $this->setCacheManager(CacheManager::factory(self::getConfig()));
-    }
-
-    #[\Override]
-    public function testArray(): void
-    {
-        parent::testArray();
-    }
-
-    #[\Override]
-    public function testClass(): void
-    {
-        parent::testClass();
-    }
-
-    #[\Override]
-    public function testClear(): void
-    {
-        parent::testClear();
-    }
-
-    #[\Override]
-    public function testClearAllCache(): void
-    {
-        parent::testClearAllCache();
-    }
-
-    #[\Override]
-    public function testExpireTtl(): void
-    {
-        parent::testExpireTtl();
-    }
-
-    #[\Override]
-    public function testFloat(): void
-    {
-        parent::testFloat();
-    }
-
-    #[\Override]
-    public function testIncrDecr(): void
-    {
-        parent::testIncrDecr();
-    }
-
-    #[\Override]
-    public function testInteger(): void
-    {
-        parent::testInteger();
-    }
-
-    #[\Override]
-    public function testString(): void
-    {
-        parent::testString();
-    }
-
-    #[\Override]
-    public function testEmptyCache(): void
-    {
-        parent::testEmptyCache();
-    }
-
-    #[\Override]
-    public function testDuplicateCache(): void
-    {
-        parent::testDuplicateCache();
-    }
-
-    #[\Override]
-    public function testDuplicateConfig(): void
-    {
-        parent::testDuplicateConfig();
-    }
-
-    #[\Override]
-    public function testArrayDepth(): void
-    {
-        parent::testArrayDepth();
-    }
-
-    #[\Override]
-    public function testEmptyDecrement(): void
-    {
-        parent::testEmptyDecrement();
-    }
-
-    #[\Override]
-    public function testEmptyIncrement(): void
-    {
-        parent::testEmptyIncrement();
-    }
-
-    #[\Override]
-    public function testFailStringDecrement(): void
-    {
-        parent::testFailStringDecrement();
-    }
-
-    #[\Override]
-    public function testFailStringIncrement(): void
-    {
-        parent::testFailStringIncrement();
-    }
-
-    #[\Override]
-    public function testRemainingTTL(): void
-    {
-        parent::testRemainingTTL();
+        CacheManager::factory(self::getConfig())->clearAllCache();
+        parent::tearDownAfterClass();
     }
 
     public function testUpdateHighestLevels(): void
@@ -140,16 +48,16 @@ class CacheManagerMultiLevelTest extends AbstractCacheManager
         $cacheManager->appendCache($redisCache);
         $cacheManager->set($key, $val);
         sleep(7);
-        $this->assertNull($apcuCache->get($key));
+        self::assertNull($apcuCache->get($key));
         $actual = $cacheManager->get($key);
-        $this->assertEquals($val, $actual);
-        $this->assertEquals($val, $apcuCache->get($key));
+        self::assertSame($val, $actual);
+        self::assertSame($val, $apcuCache->get($key));
     }
 
-    #[\Override]
-    public static function tearDownAfterClass(): void
+    #[Override]
+    protected function createCacheManager(): CacheManager
     {
-        CacheManager::factory(self::getConfig())->clearAllCache();
+        return CacheManager::factory(self::getConfig());
     }
 
     private static function getConfig(): CacheConfiguration

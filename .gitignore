@@ -1,4 +1,30 @@
-/nbproject/
+# Composer dependencies and local credentials
 /vendor/
+/auth.json
+/composer.phar
+
+# QA caches and generated reports
+/build/
 /.php-cs-fixer.cache
+/.rector.cache/
+/.phpunit.cache/
+/.phpunit.result.cache
 /.phpdoc/
+/coverage/
+/clover.xml
+/junit.xml
+
+# Local tool overrides
+/phpunit.xml
+/.php-cs-fixer.php
+/phpstan.neon.local
+/.env
+/.env.local
+/.env.*.local
+
+# Editor and OS metadata
+/nbproject/
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db

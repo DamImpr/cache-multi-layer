@@ -11,7 +11,8 @@ The currently implemented caches are:
 
 - Apcu
 - Redis
-- Memcache
+- Predis (PHP client for Redis)
+- Memcached
 
 All cache systems support all primitive types (int, float, string) and instances of classes that implement the [Cacheable](src/Interface/Cacheable.php) interface.
 Arrays are also supported, provided that the elements they contain are as described above.
@@ -21,6 +22,19 @@ Arrays are also supported, provided that the elements they contain are as descri
 ```bash
 composer require damimpr/cache-multi-layer
 ```
+
+## Integration with AGENTS.md
+
+The package includes an [integration guide for coding agents](AGENTS_MULTILAYERCACHE.md) covering backend configuration, cache levels, TTLs, invalidation, testing and migration from php-memcache. After installing a package version that includes the guide, add this instruction to the consuming project's root `AGENTS.md`:
+
+```markdown
+When working on code that uses damimpr/cache-multi-layer, read
+`vendor/damimpr/cache-multi-layer/AGENTS_MULTILAYERCACHE.md` before making changes.
+Use it to configure the backends and verify the integration with this project's tests.
+```
+
+The path above assumes Composer's default vendor directory. If your project uses a custom directory, adjust the path accordingly. If agents need the guide before dependencies are installed, copy it into the project, point the instruction at that copy and refresh it when updating the package.
+
 ## Usage examples
 
 ### Single cache
@@ -104,13 +118,20 @@ $y = $cacheManager->get($key);
 // the value of $y is 8 read from redis, and apcu, which had expired, has been refreshed
 ```
 
+## Requirements
+
+PHP >= 8.3. The extensions `apcu`, `redis` and `memcached` are needed only for the cache systems you use.
+
 ## Contribuiting
 
 If you would like to contribute to this library, there is a [docker](https://docs.docker.com/engine/install/) you can use in development.
 
 The docker image has been developed to execute commands, which are executable through the [commands](commands) file, and are listed below:
 - ```bash
-  bash commands test-sw # Running the phpunit test suite
+  bash commands test-sw # Running the phpunit test suite on PHP 8.3, 8.4 and 8.5
+  ```
+- ```bash
+  bash commands qa # Check rector, php-cs-fixer and phpstan (level max) without changing files, on PHP 8.3, 8.4 and 8.5
   ```
 - ```bash
   bash commands update-vendor # Update composer packages

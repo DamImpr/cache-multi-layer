@@ -1,121 +1,146 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Service;
 
 use CacheMultiLayer\Enum\CacheEnum;
 use CacheMultiLayer\Interface\Cacheable;
+use Override;
+use Redis;
 
 /**
  * REDIS cache implementation.
  *
  * @author Damiano Improta <code@damianoimprota.it>
  */
-class RedisCache extends Cache
+final class RedisCache extends Cache
 {
-    #[\Override]
+    private const array MANDATORY_KEYS = ['server_address'];
+
+    private readonly Redis $redis;
+
+    /**
+     * @param array<string,mixed> $configuration
+     */
+    protected function __construct(int $ttl, array $configuration = [])
+    {
+        parent::__construct($ttl, $configuration);
+        $instance = $configuration['instance'] ?? null;
+        if ($instance instanceof Redis) {
+            $this->redis = $instance;
+
+            return;
+        }
+
+        $this->redis = new Redis();
+        $host = TypeCoercion::toString($configuration['server_address'] ?? null);
+        $port = TypeCoercion::toInt($configuration['port'] ?? 6379);
+        $timeout = TypeCoercion::toFloat($configuration['timeout'] ?? 3);
+        if (TypeCoercion::toBool($configuration['persistent'] ?? false)) {
+            $this->redis->pconnect($host, $port, $timeout, TypeCoercion::toString($configuration['connection_id'] ?? 'app_redis_connection'));
+        } else {
+            $this->redis->connect($host, $port, $timeout);
+        }
+    }
+
+    #[Override]
     public function decrement(string $key, ?int $ttl = null): int|false
     {
         $value = $this->redis->decr($this->getEffectiveKey($key));
-        if (empty($this->getRemainingTTL($key))) {
-            $this->redis->expire($this->getEffectiveKey($key), $this->getTtlToUse($ttl));
-        }
+        $this->expireIfNoTtl($key, $ttl);
 
-        return $value;
+        return \is_int($value) ? $value : false;
     }
 
-    #[\Override]
+    /**
+     * @return int|float|string|Cacheable|array<mixed>|null
+     */
+    #[Override]
     public function get(string $key): int|float|string|Cacheable|array|null
     {
         $val = $this->redis->get($this->getEffectiveKey($key));
-        if (null === $val) {
-            return null;
-        }
 
-        $valDecoded = json_decode((string) $val, true);
-
-        return is_array($valDecoded) ? $this->unserializeVal($valDecoded) : $valDecoded;
+        return \is_string($val) ? $this->decodeVal($val) : null;
     }
 
-    #[\Override]
+    /**
+     * @param int|float|string|Cacheable|array<mixed> $val
+     */
+    #[Override]
     public function set(string $key, int|float|string|Cacheable|array $val, ?int $ttl = null): bool
     {
-        $data = is_array($val) ? $this->serializeValArray($val) : $this->serializeVal($val);
+        $data = \is_array($val) ? $this->serializeValArray($val) : $this->serializeVal($val);
 
-        return null !== $this->redis->setex($this->getEffectiveKey($key), $this->getTtlToUse($ttl), json_encode($data));
+        // the reply of SETEX is not inspected (unchanged behaviour): connection errors surface as RedisException
+        $this->redis->setex($this->getEffectiveKey($key), $this->getTtlToUse($ttl), json_encode($data));
+
+        return true;
     }
 
-    #[\Override]
+    #[Override]
     public function increment(string $key, ?int $ttl = null): int|false
     {
         $value = $this->redis->incr($this->getEffectiveKey($key));
-        if (empty($this->getRemainingTTL($key))) {
-            $this->redis->expire($this->getEffectiveKey($key), $this->getTtlToUse($ttl));
-        }
+        $this->expireIfNoTtl($key, $ttl);
 
-        return $value;
+        return \is_int($value) ? $value : false;
     }
 
-    #[\Override]
+    #[Override]
     public function clear(string $key): bool
     {
         return (bool) $this->redis->del($this->getEffectiveKey($key));
     }
 
-    #[\Override]
+    #[Override]
     public function clearAllCache(): bool
     {
-        return (bool) $this->redis->flushall();
+        return (bool) $this->redis->flushAll();
     }
 
-    #[\Override]
+    #[Override]
     public function getRemainingTTL(string $key): ?int
     {
         $ttl = $this->redis->ttl($this->getEffectiveKey($key));
 
-        return $ttl >= 0 ? $ttl : null;
+        return \is_int($ttl) && $ttl >= 0 ? $ttl : null;
     }
 
-    #[\Override]
+    #[Override]
     public function isConnected(): bool
     {
         return (bool) $this->redis->ping();
     }
 
-    #[\Override]
+    #[Override]
     public function getEnum(): CacheEnum
     {
         return CacheEnum::REDIS;
     }
 
-    #[\Override]
+    /**
+     * @return list<string>
+     */
+    #[Override]
     protected function getMandatoryConfig(): array
     {
-        return $this->mandatoryKeys;
+        return self::MANDATORY_KEYS;
     }
 
-    #[\Override]
+    #[Override]
     protected function checkInstanceIsCorrect(object $instance): bool
     {
-        return $instance instanceof \Redis;
+        return $instance instanceof Redis;
     }
 
-    protected function __construct(int $ttl, array $configuration = [])
+    /**
+     * Sets the expiration of a key created by an increment/decrement, which has no ttl yet.
+     */
+    private function expireIfNoTtl(string $key, ?int $ttl): void
     {
-        parent::__construct($ttl, $configuration);
-        if (array_key_exists('instance', $configuration)) {
-            $this->redis = $configuration['instance'];
-        } else {
-            $this->redis = new \Redis();
-            if (array_key_exists('persistent', $configuration) && $configuration['persistent']) {
-                $this->redis->pconnect($configuration['server_address'], $configuration['port'] ?? 6379, $configuration['timeout'] ?? 3, $configuration['connection_id'] ?? 'app_redis_connection');
-            } else {
-                $this->redis->connect($configuration['server_address'], $configuration['port'] ?? 6379, $configuration['timeout'] ?? 3);
-            }
+        if (\in_array($this->getRemainingTTL($key), [null, 0], strict: true)) {
+            $this->redis->expire($this->getEffectiveKey($key), $this->getTtlToUse($ttl));
         }
     }
-
-    private readonly \Redis $redis;
-    private array $mandatoryKeys = [
-        'server_address',
-    ];
 }

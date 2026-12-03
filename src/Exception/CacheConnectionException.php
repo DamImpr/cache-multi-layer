@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Exception;
 
 use Exception;
@@ -9,6 +11,6 @@ use Exception;
  *
  * @author Damiano Improta <code@damianoimprota.it> aka Drizella
  */
-class CacheConnectionException extends \Exception
+final class CacheConnectionException extends Exception
 {
 }

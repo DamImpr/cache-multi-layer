@@ -3,7 +3,7 @@
 case "$1" in
     'test-sw')
         composer install
-        exec ./vendor/bin/phpunit ./tests/
+        exec ./vendor/bin/phpunit
         ;;
     'update-vendor')
         exec composer update --no-interaction --no-scripts --no-autoloader --prefer-dist
@@ -13,6 +13,13 @@ case "$1" in
         ;;
     'rector')
         exec php vendor/bin/rector process
+        ;;
+    'qa')
+        composer install
+        php vendor/bin/rector process --dry-run \
+            && php vendor/bin/php-cs-fixer fix --dry-run --diff \
+            && php vendor/bin/phpstan analyse -c phpstan.neon --no-progress
+        exit $?
         ;;
     'phpstan')
         exec php vendor/bin/phpstan analyse -c phpstan.neon
@@ -24,7 +31,8 @@ case "$1" in
         echo "commands allowed"
         echo " - test-sw"
         echo " - update-vendor"
-        echo " - php-cs-fix"
+        echo " - php-cs-fixer"
+        echo " - qa"
         echo " - rector"
         echo " - phpstan"
         echo " - sh"

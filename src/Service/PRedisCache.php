@@ -1,9 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Service;
 
 use CacheMultiLayer\Enum\CacheEnum;
 use CacheMultiLayer\Interface\Cacheable;
+use Override;
 use Predis\Client as PredisClient;
 use Predis\Response\ServerException;
 
@@ -12,9 +15,37 @@ use Predis\Response\ServerException;
  *
  * @author Damiano Improta <code@damianoimprota.it>
  */
-class PRedisCache extends Cache
+final class PRedisCache extends Cache
 {
-    #[\Override]
+    private const array MANDATORY_KEYS = ['server_address'];
+
+    private readonly PredisClient $predisClient;
+
+    /**
+     * @param array<string,mixed> $configuration
+     */
+    protected function __construct(int $ttl, array $configuration = [])
+    {
+        parent::__construct($ttl, $configuration);
+        $instance = $configuration['instance'] ?? null;
+        if ($instance instanceof PredisClient) {
+            $this->predisClient = $instance;
+
+            return;
+        }
+
+        $this->predisClient = new PredisClient([
+            'scheme' => $configuration['tcp'] ?? 'tcp',
+            'host' => $configuration['server_address'] ?? null,
+            'port' => $configuration['port'] ?? 6379,
+            'password' => $configuration['password'] ?? '',
+            'database' => $configuration['database'] ?? 0,
+            'persistent' => $configuration['persistent'] ?? false,
+            'conn_uid' => $configuration['connection_id'] ?? '',
+        ]);
+    }
+
+    #[Override]
     public function decrement(string $key, ?int $ttl = null): int|false
     {
         try {
@@ -23,35 +54,38 @@ class PRedisCache extends Cache
             // value has not numeric value
             return false;
         }
-        if (empty($this->getRemainingTTL($key))) {
-            $this->predisClient->expire($this->getEffectiveKey($key), $this->getTtlToUse($ttl));
-        }
+
+        $this->expireIfNoTtl($key, $ttl);
 
         return $value;
     }
 
-    #[\Override]
+    /**
+     * @return int|float|string|Cacheable|array<mixed>|null
+     */
+    #[Override]
     public function get(string $key): int|float|string|Cacheable|array|null
     {
         $val = $this->predisClient->get($this->getEffectiveKey($key));
-        if (null === $val) {
-            return null;
-        }
 
-        $valDecoded = json_decode($val, true);
-
-        return is_array($valDecoded) ? $this->unserializeVal($valDecoded) : $valDecoded;
+        return null === $val ? null : $this->decodeVal($val);
     }
 
-    #[\Override]
+    /**
+     * @param int|float|string|Cacheable|array<mixed> $val
+     */
+    #[Override]
     public function set(string $key, int|float|string|Cacheable|array $val, ?int $ttl = null): bool
     {
-        $data = is_array($val) ? $this->serializeValArray($val) : $this->serializeVal($val);
+        $data = \is_array($val) ? $this->serializeValArray($val) : $this->serializeVal($val);
 
-        return null !== $this->predisClient->setex($this->getEffectiveKey($key), $this->getTtlToUse($ttl), json_encode($data));
+        // the reply of SETEX is not inspected (unchanged behaviour): server errors surface as exceptions
+        $this->predisClient->setex($this->getEffectiveKey($key), $this->getTtlToUse($ttl), json_encode($data));
+
+        return true;
     }
 
-    #[\Override]
+    #[Override]
     public function increment(string $key, ?int $ttl = null): int|false
     {
         try {
@@ -60,26 +94,25 @@ class PRedisCache extends Cache
             // value has not numeric value
             return false;
         }
-        if (empty($this->getRemainingTTL($key))) {
-            $this->predisClient->expire($this->getEffectiveKey($key), $this->getTtlToUse($ttl));
-        }
+
+        $this->expireIfNoTtl($key, $ttl);
 
         return $value;
     }
 
-    #[\Override]
+    #[Override]
     public function clear(string $key): bool
     {
         return (bool) $this->predisClient->del($this->getEffectiveKey($key));
     }
 
-    #[\Override]
+    #[Override]
     public function clearAllCache(): bool
     {
-        return 'OK' === (string) $this->predisClient->flushall();
+        return 'OK' === TypeCoercion::toString($this->predisClient->flushall());
     }
 
-    #[\Override]
+    #[Override]
     public function getRemainingTTL(string $key): ?int
     {
         $ttl = $this->predisClient->ttl($this->getEffectiveKey($key));
@@ -87,50 +120,40 @@ class PRedisCache extends Cache
         return $ttl >= 0 ? $ttl : null;
     }
 
-    #[\Override]
+    #[Override]
     public function isConnected(): bool
     {
         return null !== $this->predisClient->ping();
     }
 
-    #[\Override]
+    #[Override]
     public function getEnum(): CacheEnum
     {
         return CacheEnum::PREDIS;
     }
 
-    #[\Override]
+    #[Override]
     protected function checkInstanceIsCorrect(object $instance): bool
     {
         return $instance instanceof PredisClient;
     }
 
-    protected function __construct(int $ttl, array $configuration = [])
-    {
-        parent::__construct($ttl, $configuration);
-        if (array_key_exists('instance', $configuration)) {
-            $this->predisClient = $configuration['instance'];
-        } else {
-            $this->predisClient = new PredisClient([
-                'scheme' => $configuration['tcp'] ?? 'tcp',
-                'host' => $configuration['server_address'],
-                'port' => $configuration['port'] ?? 6379,
-                'password' => $configuration['password'] ?? '',
-                'database' => $configuration['database'] ?? 0,
-                'persistent' => $configuration['persistent'] ?? false,
-                'conn_uid' => $configuration['connection_id'] ?? '',
-            ]);
-        }
-    }
-
-    #[\Override]
+    /**
+     * @return list<string>
+     */
+    #[Override]
     protected function getMandatoryConfig(): array
     {
-        return $this->mandatoryKeys;
+        return self::MANDATORY_KEYS;
     }
 
-    private readonly PredisClient $predisClient;
-    private array $mandatoryKeys = [
-        'server_address',
-    ];
+    /**
+     * Sets the expiration of a key created by an increment/decrement, which has no ttl yet.
+     */
+    private function expireIfNoTtl(string $key, ?int $ttl): void
+    {
+        if (\in_array($this->getRemainingTTL($key), [null, 0], strict: true)) {
+            $this->predisClient->expire($this->getEffectiveKey($key), $this->getTtlToUse($ttl));
+        }
+    }
 }

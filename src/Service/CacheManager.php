@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Service;
 
 use CacheMultiLayer\Interface\Cacheable;
@@ -17,7 +19,7 @@ abstract class CacheManager
     /**
      * A configuration can be passed to the builder where the caches to be used with the established levels are already defined.
      *
-     * @param CacheConfiguration $cacheConfiguration the configuration of cache systems
+     * @param ?CacheConfiguration $cacheConfiguration the configuration of cache systems
      */
     abstract protected function __construct(?CacheConfiguration $cacheConfiguration = null);
 
@@ -25,7 +27,7 @@ abstract class CacheManager
      * Adding a cache.
      * Whenever a cache is added, it should be considered as the last level.
      *
-     * @parm Cache $cache
+     * @param Cache $cache cache to append
      *
      * @return bool true on success, false if the input cache is already set
      */
@@ -34,9 +36,9 @@ abstract class CacheManager
     /**
      * Save data in all cache levels.
      *
-     * @param string                           $key cache key
-     * @param int|float|string|Cacheable|array $val value to store
-     * @param ?int                             $ttl = null ttl to use, if the passed value is null, the value defined in the constructor is used
+     * @param string                                  $key cache key
+     * @param int|float|string|Cacheable|array<mixed> $val value to store
+     * @param ?int                                    $ttl = null ttl to use, if the passed value is null, the value defined in the constructor is used
      *
      * @return bool true if all caches have been successfully set, false if even one has failed
      */
@@ -47,7 +49,7 @@ abstract class CacheManager
      *
      * @param string $key cache key
      *
-     * @return int|float|string|Cacheable|array|null the value read from the cache, null if nothing was found
+     * @return int|float|string|Cacheable|array<mixed>|null the value read from the cache, null if nothing was found
      */
     abstract public function get(string $key): int|float|string|Cacheable|array|null;
 
@@ -104,7 +106,7 @@ abstract class CacheManager
      *
      * @return CacheManager manager returned based on parameters
      */
-    public static function factory(?CacheConfiguration $cacheConfiguration = null, bool $dryMode = false): CacheManager
+    public static function factory(?CacheConfiguration $cacheConfiguration = null, bool $dryMode = false): self
     {
         return !$dryMode ? new CacheManagerImpl($cacheConfiguration) : new CacheManagerImplDryMode($cacheConfiguration);
     }

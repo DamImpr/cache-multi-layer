@@ -1,10 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 namespace CacheMultiLayer\Service;
 
 use CacheMultiLayer\Enum\CacheEnum;
 use CacheMultiLayer\Exception\CacheMissingConfigurationException;
 use CacheMultiLayer\Interface\Cacheable;
+use InvalidArgumentException;
+use TypeError;
+use UnexpectedValueException;
 
 /**
  * Service class representing a generic cache system.
@@ -15,22 +20,27 @@ use CacheMultiLayer\Interface\Cacheable;
  */
 abstract class Cache
 {
+    /** ttl in seconds to associate with the cache system. */
+    private readonly int $ttl;
+
+    private readonly string $prefixKey;
+
     /**
      * @param int                 $ttl           Time to live expressed in seconds
      * @param array<string,mixed> $configuration Parameters required for connecting a specific cache system
      *
-     * @throws \InvalidArgumentException          If the value of ttl is not a positive number
+     * @throws InvalidArgumentException           If the value of ttl is not a positive number
      * @throws CacheMissingConfigurationException If a particular cache system requires configurations that have not been passed in the specific array
      */
     protected function __construct(int $ttl, array $configuration = [])
     {
         if ($ttl <= 0) {
-            throw new \InvalidArgumentException('ttl must be a positive number');
+            throw new InvalidArgumentException('ttl must be a positive number');
         }
 
         $this->assertConfig($configuration);
         $this->ttl = $ttl;
-        $this->prefixKey = $configuration['key_prefix'] ?? '';
+        $this->prefixKey = TypeCoercion::toString($configuration['key_prefix'] ?? '');
     }
 
     public function getTtl(): int
@@ -41,9 +51,9 @@ abstract class Cache
     /**
      * Save data to cache.
      *
-     * @param string                           $key cache key
-     * @param int|float|string|Cacheable|array $val value to store
-     * @param ?int                             $ttl = null ttl to use, if the passed value is null, the value defined in the constructor is used
+     * @param string                                  $key cache key
+     * @param int|float|string|Cacheable|array<mixed> $val value to store
+     * @param ?int                                    $ttl = null ttl to use, if the passed value is null, the value defined in the constructor is used
      *
      * @return bool true on success, false otherwise
      */
@@ -54,7 +64,7 @@ abstract class Cache
      *
      * @param string $key cache key
      *
-     * @return int|float|string|Cacheable|array|null the value read from the cache, null if nothing was found
+     * @return int|float|string|Cacheable|array<mixed>|null the value read from the cache, null if nothing was found
      */
     abstract public function get(string $key): int|float|string|Cacheable|array|null;
 
@@ -116,11 +126,6 @@ abstract class Cache
     abstract public function getEnum(): CacheEnum;
 
     /**
-     * Returns the class type of the implemented cache as a string to check the type of any object passed as an instance.
-     */
-    abstract protected function checkInstanceIsCorrect(object $instance): bool;
-
-    /**
      * Factory method of a cache system, where through an enumeration
      * and the ttl to be associated, it returns the specific Cache class.
      * Even if specified as an integer, do not pass numbers, but use the CacheEnum constants.
@@ -129,19 +134,24 @@ abstract class Cache
      * @param int                 $ttl           Time to live expressed in seconds
      * @param array<string,mixed> $configuration Parameters required for connecting a specific cache system
      *
-     * @return Cache Cache system associated with enumeration
-     *
      * @throws CacheMissingConfigurationException If a particular cache system requires configurations that have not been passed in the specific array
+     *
+     * @return Cache Cache system associated with enumeration
      */
-    public static function factory(CacheEnum $cacheEnum, int $ttl, array $configuration = []): Cache
+    public static function factory(CacheEnum $cacheEnum, int $ttl, array $configuration = []): self
     {
         return match ($cacheEnum) {
             CacheEnum::APCU => new ApcuCache($ttl, $configuration),
             CacheEnum::REDIS => new RedisCache($ttl, $configuration),
             CacheEnum::PREDIS => new PRedisCache($ttl, $configuration),
-            CacheEnum::MEMCACHE => new MemcacheCache($ttl, $configuration),
+            CacheEnum::MEMCACHED => new MemcachedCache($ttl, $configuration),
         };
     }
+
+    /**
+     * Returns the class type of the implemented cache as a string to check the type of any object passed as an instance.
+     */
+    abstract protected function checkInstanceIsCorrect(object $instance): bool;
 
     /**
      * Used in subclasses to check whether a ttl different from that of the constructor is defined in operations and use it, or use that of the constructor.
@@ -152,7 +162,7 @@ abstract class Cache
      */
     protected function getTtlToUse(?int $ttl): int
     {
-        return ($ttl ?? -1) < 0 ? $this->ttl : $ttl;
+        return null === $ttl || $ttl < 0 ? $this->ttl : $ttl;
     }
 
     /**
@@ -165,15 +175,16 @@ abstract class Cache
     protected function assertConfig(array $configuration): void
     {
         $checkInstance = false;
-        if (array_key_exists('instance', $configuration)) {
-            $checkInstance = is_object($configuration['instance']) && $this->checkInstanceIsCorrect($configuration['instance']);
+        if (\array_key_exists('instance', $configuration)) {
+            $checkInstance = \is_object($configuration['instance']) && $this->checkInstanceIsCorrect($configuration['instance']);
             if (!$checkInstance) {
                 throw new CacheMissingConfigurationException('type instance missmatch');
             }
         }
+
         $mandatoryKeys = $this->getMandatoryConfig();
-        if (!$checkInstance && !empty(array_diff($mandatoryKeys, array_keys($configuration)))) {
-            throw new CacheMissingConfigurationException(implode(',', $mandatoryKeys).' are mandatory configurations');
+        if (!$checkInstance && [] !== array_diff($mandatoryKeys, array_keys($configuration))) {
+            throw new CacheMissingConfigurationException(implode(',', $mandatoryKeys) . ' are mandatory configurations');
         }
     }
 
@@ -191,15 +202,15 @@ abstract class Cache
      */
     protected function getEffectiveKey(string $key): string
     {
-        return $this->prefixKey.$key;
+        return $this->prefixKey . $key;
     }
 
     /**
      * Manages primitive and object variables to save them in the cache.
      *
-     * @param int|float|string|Cacheable $val value to be serialised
+     * @param int|float|string|Cacheable|null $val value to be serialised
      *
-     * @return int|float|string|array value serialized
+     * @return int|float|string|array{__cacheable: int, __class: class-string<Cacheable>, __data: string}|null value serialized
      */
     final protected function serializeVal(int|float|string|Cacheable|null $val): int|float|string|array|null
     {
@@ -213,23 +224,33 @@ abstract class Cache
     /**
      * Manages data read from the cache that has been handled using the appropriate methods for insertion.
      *
-     * @param array $val value to be unserialized
+     * @param array<mixed> $val value to be unserialized
      *
-     * @return array|Cacheable value unserialized
+     * @throws UnexpectedValueException if the data describes an object that is not a valid Cacheable
+     *
+     * @return array<mixed>|Cacheable value unserialized
      *
      * @see Cache::serializeVal
      * @see Cache::serializeValArray
      */
     final protected function unserializeVal(array $val): array|Cacheable
     {
-        $res = [];
-        if (array_key_exists('__cacheable', $val)) {
-            $res = new $val['__class']();
-            $res->unserialize($val['__data']);
-        } else {
-            foreach ($val as $key => $value) {
-                $res[$key] = is_array($value) ? $this->unserializeVal($value) : $value;
+        if (\array_key_exists('__cacheable', $val)) {
+            $class = $val['__class'] ?? null;
+            $data = $val['__data'] ?? null;
+            if (!\is_string($class) || !is_a($class, Cacheable::class, allow_string: true) || !\is_string($data)) {
+                throw new UnexpectedValueException('invalid serialized Cacheable');
             }
+
+            $res = new $class();
+            $res->unserialize($data);
+
+            return $res;
+        }
+
+        $res = [];
+        foreach ($val as $key => $value) {
+            $res[$key] = \is_array($value) ? $this->unserializeVal($value) : $value;
         }
 
         return $res;
@@ -238,24 +259,34 @@ abstract class Cache
     /**
      * Manages array variables to save them in the cache.
      *
-     * @param array $val to be serialized
+     * @param array<mixed> $val to be serialized
      *
-     * @return array unserialized
+     * @throws TypeError if the array contains a value that cannot be stored
+     *
+     * @return array<mixed> serialized
      */
     final protected function serializeValArray(array $val): array
     {
         $res = [];
         foreach ($val as $key => $value) {
-            $res[$key] = is_array($value) ? $this->serializeValArray($value) : $this->serializeVal($value);
+            $res[$key] = \is_array($value) ? $this->serializeValArray($value) : $this->serializeVal(TypeCoercion::toScalarOrCacheable($value));
         }
 
         return $res;
     }
 
     /**
-     * ttl in seconds to associate with the cache system.
+     * Decodes a json payload written by {@see Cache::serializeVal()} or {@see Cache::serializeValArray()}.
+     *
+     * @throws UnexpectedValueException if the data describes an object that is not a valid Cacheable
+     * @throws TypeError                if the payload contains a value the cache API cannot return
+     *
+     * @return int|float|string|Cacheable|array<mixed>|null
      */
-    private readonly int $ttl;
+    final protected function decodeVal(string $json): int|float|string|Cacheable|array|null
+    {
+        $valDecoded = json_decode($json, associative: true);
 
-    private readonly string $prefixKey;
+        return \is_array($valDecoded) ? $this->unserializeVal($valDecoded) : TypeCoercion::toCacheValue($valDecoded);
+    }
 }
