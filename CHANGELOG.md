@@ -32,3 +32,5 @@
 - [2026-03-25] DamImpr: Fix code review [#40](https://github.com/DamImpr/cache-multi-layer/pull/40) 
 
 - [2026-05-31] DamImpr: Code review [#41](https://github.com/DamImpr/cache-multi-layer/pull/41) 
+
+- [2026-12-03] DamImpr: CI: support fork PRs [#43](https://github.com/DamImpr/cache-multi-layer/pull/43)
