@@ -2,12 +2,16 @@
 
 case "$1" in
     'test-sw')
+        status=0
         for i in 8.2 8.3 8.4
         do
-            PHP_VERSION=$i docker compose build 
-            docker compose run --rm --remove-orphans app test-sw 
+            export PHP_VERSION=$i
+            echo "=== PHP $i ==="
+            docker compose build || status=1
+            docker compose run --rm --remove-orphans app test-sw || status=1
             docker compose down
         done
+        exit $status
         ;;
     'update-vendor')
         docker compose run --rm --remove-orphans app update-vendor 
