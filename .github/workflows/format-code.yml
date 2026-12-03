@@ -1,53 +1,112 @@
 name: Run format-code
 
+# pull_request_target is required to push to PR branches coming from forks.
+# SECURITY: never run code from the PR checkout ("pr/") in this workflow. Tools
+# (composer, php-cs-fixer and its config) always come from the base repo ("base/").
 on:
-  pull_request:
+  pull_request_target:
     branches:
       - main
     types: [opened, synchronize, reopened]
 
-jobs:
-  build:
+permissions:
+  contents: read
 
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      push: ${{ steps.gate.outputs.push }}
+    steps:
+    - id: gate
+      env:
+        IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        CAN_MODIFY: ${{ github.event.pull_request.maintainer_can_modify }}
+        HAS_PAT: ${{ secrets.PR_PUSH_TOKEN != '' }}
+      run: |
+        push=true
+        if [ "$IS_FORK" = "true" ]; then
+          if [ "$HAS_PAT" != "true" ]; then
+            echo "::warning::Fork PR: secret PR_PUSH_TOKEN not configured, skipping auto-format."
+            push=false
+          elif [ "$CAN_MODIFY" != "true" ]; then
+            echo "::warning::Fork PR: 'Allow edits from maintainers' is disabled, skipping auto-format."
+            push=false
+          fi
+        fi
+        echo "push=$push" >> "$GITHUB_OUTPUT"
+
+  format:
+    needs: gate
+    if: needs.gate.outputs.push == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-    - uses: actions/checkout@v4
+    - name: Checkout base repo (trusted tools)
+      uses: actions/checkout@v4
       with:
+        path: base
+        persist-credentials: false
+
+    - name: Checkout PR branch (untrusted, text only)
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ github.event.pull_request.head.repo.full_name }}
         ref: ${{ github.event.pull_request.head.ref }}
+        path: pr
         fetch-depth: 0
+        token: ${{ secrets.PR_PUSH_TOKEN || github.token }}
+
+    - name: Reject symlinks in formatted dirs
+      run: |
+        if [ -n "$(find pr/src pr/tests -type l 2>/dev/null)" ]; then
+          echo "::error::Symlinks are not allowed in src/ or tests/"
+          exit 1
+        fi
 
     - name: Validate composer.json and composer.lock
+      working-directory: base
       run: composer validate
 
     - name: Cache Composer packages
-      id: composer-cache
-      uses: actions/cache@v3
+      uses: actions/cache@v4
       with:
-        path: ./vendor
-        key: ${{ runner.os }}-php-${{ hashFiles('**/composer.lock') }}
+        path: base/vendor
+        key: ${{ runner.os }}-php-${{ hashFiles('base/composer.lock') }}
         restore-keys: |
           ${{ runner.os }}-php-
 
     - name: Install dependencies
-      run: composer install --prefer-dist --no-progress
+      working-directory: base
+      run: composer install --prefer-dist --no-progress --no-scripts
 
-    - name: format code
-      run: bash commands php-cs-fixer
-    - name: Commit and push changelog to PR branch
+    - name: Format code
       env:
-        GIT_AUTHOR_NAME: github-actions
-        GIT_AUTHOR_EMAIL: actions@github.com
+        CS_FIXER_ROOT: ${{ github.workspace }}/pr
+      run: php base/vendor/bin/php-cs-fixer fix --config=base/.php-cs-fixer.dist.php --allow-risky=yes --diff
+
+    - name: Commit and push to PR branch
+      working-directory: pr
+      env:
+        BRANCH: ${{ github.event.pull_request.head.ref }}
       run: |
-        git config user.name "$GIT_AUTHOR_NAME"
-        git config user.email "$GIT_AUTHOR_EMAIL"
-        git add .
+        git config user.name "github-actions"
+        git config user.email "actions@github.com"
+        git add src tests
         if git diff --staged --quiet; then
           echo "No changes to commit."
           exit 0
         fi
-        commit_msg="style: Fix PHP code style issues"
-        git commit -m "$commit_msg"
-        git push origin HEAD:${{ github.event.pull_request.head.ref }}
-        
+        git commit -m "style: Fix PHP code style issues"
+        # Another workflow (e.g. changelog) may have pushed in the meantime: rebase and retry
+        for attempt in 1 2 3 4 5; do
+          if git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
+            exit 0
+          fi
+          echo "Push failed (attempt $attempt), retrying..."
+          git rebase --abort 2>/dev/null || true
+          sleep $((RANDOM % 5 + 2))
+        done
+        echo "Unable to push after retries" >&2
+        exit 1

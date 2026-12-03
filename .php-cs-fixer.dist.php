@@ -36,7 +36,6 @@ return (new Config())
                     'strict_param' => true,
                     'strict_comparison' => true,
                     // Design
-                    'final_class' => true,
                     'final_internal_class' => true,
                     'self_static_accessor' => true,
                     'static_lambda' => true,

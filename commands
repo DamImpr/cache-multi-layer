@@ -16,26 +16,22 @@ case "$1" in
         docker compose down
         ;;
     'php-cs-fixer')
-        docker compose run --rm --remove-orphans app php-cs-fixer 
+        docker compose run --rm --remove-orphans app php-cs-fixer "${@:2}"
         docker compose down
         ;;
-    'qa')
-        status=0
-        for i in 8.3 8.4 8.5
-        do
-            PHP_VERSION=$i docker compose build || exit 1
-            docker compose run --rm --remove-orphans app qa || status=1
-            docker compose down
-        done
-        exit $status
-        ;;
     'rector')
-        docker compose run --rm --remove-orphans app rector 
+        docker compose run --rm --remove-orphans app rector "${@:2}"
         docker compose down
         ;;
     'phpstan')
-        docker compose run --rm --remove-orphans app phpstan 
+        docker compose run --rm --remove-orphans app phpstan "${@:2}"
         docker compose down
+        ;;
+    'quality-code')
+        docker compose run --rm --remove-orphans app quality-code
+        status=$?
+        docker compose down
+        exit $status
         ;;
     'sh')
         docker compose run --rm --remove-orphans app sh 
@@ -46,9 +42,9 @@ case "$1" in
         echo " - test-sw"
         echo " - update-vendor"
         echo " - php-cs-fixer"
-        echo " - qa"
         echo " - rector"
         echo " - phpstan"
+        echo " - quality-code"
         echo " - sh"
         exit 1
         ;;
